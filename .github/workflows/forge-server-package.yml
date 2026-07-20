@@ -1,0 +1,148 @@
+# forge-server-package — build a Forge Studio server package on Windows.
+#
+# Checks out COMMUNITY AzerothCore (no fork) plus the mod-ale module at pinned
+# revisions, applies the small build-time patches in patches/, compiles with
+# the same toolchain steps AzerothCore's own windows CI uses, and packages the
+# result with tools/package-server.ps1 — the same script used for local packs,
+# so the zip layout is identical and Forge Studio's Server Setup wizard
+# installs either interchangeably.
+#
+# Each run publishes a GitHub release with two assets:
+#   forge-server-pack-<date>-<rev>.zip   the package
+#   feed.json                            forge-server-feed pointing at that zip
+# The stable URL releases/latest/download/feed.json always serves the feed of
+# the most recent release, so clients can poll one URL forever.
+
+name: forge-server-package
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: "azerothcore-wotlk ref to build"
+        required: false
+        default: "2a71d233dc22cbae941605e31650496727a3f8ca"
+      ale_ref:
+        description: "mod-ale ref to include"
+        required: false
+        default: "1cb86c9600260c3731c96dc3c98d25b4fc3f2153"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    env:
+      BOOST_ROOT: C:\local\boost_1_87_0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout AzerothCore
+        uses: actions/checkout@v4
+        with:
+          repository: azerothcore/azerothcore-wotlk
+          ref: ${{ inputs.core_ref }}
+          path: core
+
+      - name: Checkout mod-ale
+        uses: actions/checkout@v4
+        with:
+          repository: azerothcore/mod-ale
+          ref: ${{ inputs.ale_ref }}
+          path: core/modules/mod-ale
+
+      # Fail loudly if upstream drifted under a patch instead of building
+      # something subtly different from what was reviewed.
+      - name: Apply patches
+        shell: bash
+        working-directory: core
+        run: |
+          shopt -s nullglob
+          for p in ../patches/*.patch; do
+            echo "applying $p"
+            git apply --check "$p"
+            git apply "$p"
+          done
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2.13
+
+      - name: Install dependencies
+        shell: bash
+        working-directory: core
+        env:
+          CONTINUOUS_INTEGRATION: true
+        run: ./acore.sh install-deps
+
+      # Same entry point as upstream's windows CI. TOOLS_BUILD=maps-only ships
+      # the client-data extractors under tools\ in the package; scripts and
+      # modules are static, so mod-ale compiles into worldserver.exe.
+      - name: Build
+        shell: bash
+        working-directory: core
+        run: |
+          export CTOOLS_BUILD=maps-only
+          export CSCRIPTS=static
+          export CMODULES=static
+          export CTYPE=Release
+          ./acore.sh compiler build
+
+      - name: Locate build output
+        id: locate
+        shell: pwsh
+        run: |
+          $ws = Get-ChildItem -Path core -Recurse -Filter worldserver.exe | Select-Object -First 1
+          if (-not $ws) { throw "worldserver.exe not found under core\ — build produced nothing" }
+          $buildDir = $ws.DirectoryName
+          Write-Host "build dir: $buildDir"
+          "builddir=$buildDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Package
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass `
+            -File tools\package-server.ps1 `
+            -CoreRoot "$PWD\core" `
+            -BuildDir "${{ steps.locate.outputs.builddir }}" `
+            -OutDir "$PWD\out"
+
+      - name: Generate feed
+        id: feed
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem out\*.zip | Select-Object -First 1
+          if (-not $zip) { throw "no package zip in out\" }
+          $sha = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLower()
+          $rev = (git -C core rev-parse --short HEAD).Trim()
+          $stamp = Get-Date -Format "yyyyMMdd"
+          $tag = "pack-$stamp-$rev"
+          $feed = [ordered]@{
+            kind = "forge-server-feed"
+            latest = [ordered]@{
+              name      = "AzerothCore + Eluna (Forge)"
+              coreRev   = $rev
+              built     = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+              url       = "https://github.com/${{ github.repository }}/releases/download/$tag/$($zip.Name)"
+              sha256    = $sha
+              sizeBytes = $zip.Length
+              notes     = "AzerothCore $rev + mod-ale, Windows x64, tools included"
+            }
+          }
+          [System.IO.File]::WriteAllText("$PWD\out\feed.json", ($feed | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
+          Get-Content out\feed.json
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-server-package
+          path: out/*
+          retention-days: 30
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.feed.outputs.tag }}
+          name: ${{ steps.feed.outputs.tag }}
+          files: |
+            out/*.zip
+            out/feed.json

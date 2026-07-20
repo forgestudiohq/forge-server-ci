@@ -1,0 +1,18 @@
+diff --git a/src/tools/map_extractor/System.cpp b/src/tools/map_extractor/System.cpp
+index 4fef9164e..d1a4ee6fe 100644
+--- a/src/tools/map_extractor/System.cpp
++++ b/src/tools/map_extractor/System.cpp
+@@ -241,8 +241,11 @@ uint32 ReadBuild(int locale)
+     MPQFile m(filename.c_str());
+     if (m.isEof())
+     {
+-        printf("Fatal error: Not found %s file!\n", filename.c_str());
+-        exit(1);
++        // Repacked/stripped clients often lack the component file. The build
++        // number only lands in the .map headers (buildMagic), so for a 3.3.5a
++        // client assuming 12340 is safe — better than refusing to extract.
++        printf("Warning: %s not found (repacked client?) - assuming build 12340\n", filename.c_str());
++        return 12340;
+     }
+ 
+     std::string text = std::string(m.getPointer(), m.getSize());
