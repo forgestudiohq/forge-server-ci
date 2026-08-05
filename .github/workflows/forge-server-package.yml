@@ -231,9 +231,15 @@ jobs:
                   throw "$exe could not start from the package (exit $LASTEXITCODE). Missing runtime DLLs?"
               }
           }
-          $dlls = Get-ChildItem $test -File -Filter *.dll | ForEach-Object { $_.Name }
+          $dlls = @(Get-ChildItem $test -File -Filter *.dll | ForEach-Object { $_.Name })
           Write-Host "runtime dlls in the package: $($dlls -join ', ')"
           if (-not $dlls) { throw "the package ships no runtime DLLs" }
+          # The extractor tools link against the same runtime and fail the same
+          # silent way, and nobody runs them until a client needs extracting.
+          $toolDlls = @(Get-ChildItem (Join-Path $test "tools") -File -Filter *.dll -ErrorAction SilentlyContinue)
+          if ((Test-Path (Join-Path $test "tools")) -and -not $toolDlls) {
+              throw "tools\ ships extractors with no runtime DLLs"
+          }
 
       - name: Generate feed
         id: feed
