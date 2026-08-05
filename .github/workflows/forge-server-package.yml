@@ -1,7 +1,8 @@
 # forge-server-package — build a Forge Studio server package on Windows.
 #
-# Checks out COMMUNITY AzerothCore (no fork) plus the mod-ale module at pinned
-# revisions, applies the small build-time patches in patches/, compiles with
+# Checks out COMMUNITY AzerothCore (no fork) plus the modules listed in
+# modules.json, all at pinned revisions, applies the small build-time patches
+# in patches/, compiles with
 # the same toolchain steps AzerothCore's own windows CI uses, and packages the
 # result with tools/package-server.ps1 — the same script used for local packs,
 # so the zip layout is identical and Forge Studio's Server Setup wizard
@@ -23,9 +24,9 @@ on:
         required: false
         default: "2a71d233dc22cbae941605e31650496727a3f8ca"
       ale_ref:
-        description: "mod-ale ref to include"
+        description: "override mod-ale's pinned ref (blank = use modules.json)"
         required: false
-        default: "1cb86c9600260c3731c96dc3c98d25b4fc3f2153"
+        default: ""
 
 jobs:
   build:
@@ -43,12 +44,34 @@ jobs:
           ref: ${{ inputs.core_ref }}
           path: core
 
-      - name: Checkout mod-ale
-        uses: actions/checkout@v7
-        with:
-          repository: azerothcore/mod-ale
-          ref: ${{ inputs.ale_ref }}
-          path: core/modules/mod-ale
+      # Every module in modules.json, each at its pinned revision. They are
+      # compiled statically into worldserver.exe, so shipping one is decided
+      # here; whether it RUNS is decided by its own conf, which Forge Studio
+      # manages. Only mod-ale is meant to be on out of the box.
+      - name: Checkout modules
+        shell: bash
+        env:
+          ALE_REF: ${{ inputs.ale_ref }}
+        run: |
+          node -e 'for (const m of require("./modules.json").modules) console.log(m.folder, m.repo, m.ref)' > modules.list
+          cat modules.list
+          while read -r folder repo ref; do
+            [ -n "$folder" ] || continue
+            if [ "$folder" = "mod-ale" ] && [ -n "$ALE_REF" ]; then
+              echo "note: ale_ref input overrides modules.json ($ref -> $ALE_REF)"
+              ref="$ALE_REF"
+            fi
+            dst="core/modules/$folder"
+            echo "== $repo @ $ref -> $dst"
+            git clone --quiet "https://github.com/$repo" "$dst"
+            git -C "$dst" checkout --quiet "$ref"
+            # A moved tag or a short ref would silently build something else.
+            got=$(git -C "$dst" rev-parse HEAD)
+            if [ "$got" != "$ref" ]; then
+              echo "$folder: checked out $got, expected $ref" >&2
+              exit 1
+            fi
+          done < modules.list
 
       # Fail loudly if upstream drifted under a patch instead of building
       # something subtly different from what was reviewed.

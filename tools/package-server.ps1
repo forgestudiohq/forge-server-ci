@@ -12,6 +12,7 @@
 #   lua_scripts\extensions\...       Eluna runtime extensions (no user scripts)
 #   source\data\sql\base|updates|custom   consumed by the worldserver DBUpdater
 #                                    (SourceDirectory points at source\)
+#   source\modules\<folder>\data\sql\db-*  the same, for each shipped module
 #
 # Usage:
 #   powershell -File tools\package-server.ps1
@@ -112,6 +113,43 @@ try {
         }
     }
 
+    # --- module SQL. A module's tables do NOT live in data\sql: UpdateFetcher
+    # looks them up at <SourceDirectory>\modules\<folder>\data\sql\db-*, where
+    # <folder> is the module's directory name (that is what cmake bakes into
+    # AC_MODULES_LIST). Ship a module without this and it compiles in fine and
+    # then fails at runtime on tables that were never created. ---
+    $modules = @()
+    $modRoot = Join-Path $CoreRoot "modules"
+    if (Test-Path $modRoot) {
+        foreach ($dir in (Get-ChildItem $modRoot -Directory | Sort-Object Name)) {
+            $confs = @()
+            $confDir = Join-Path $dir.FullName "conf"
+            if (Test-Path $confDir) {
+                # Same glob cmake uses — a module's conf.sh.dist is not a config.
+                $confs = @(Get-ChildItem $confDir -File -Filter "*.conf.dist" |
+                    ForEach-Object { $_.Name -replace '\.conf\.dist$', '' })
+            }
+            $sqlSrc = Join-Path $dir.FullName "data\sql"
+            $hasSql = Test-Path $sqlSrc
+            if ($hasSql) {
+                $sqlDst = Join-Path $stage "source\modules\$($dir.Name)\data\sql"
+                New-Item -ItemType Directory -Force (Split-Path -Parent $sqlDst) | Out-Null
+                Copy-Item $sqlSrc -Destination $sqlDst -Recurse
+            }
+            $rev = ""
+            try { $rev = "$(git -C $dir.FullName rev-parse HEAD 2>$null)".Trim() } catch {}
+            $modules += [ordered]@{
+                folder  = $dir.Name
+                configs = $confs
+                rev     = $rev
+                hasSql  = [bool]$hasSql
+            }
+            Write-Host ("module: {0} (configs: {1}; sql: {2})" -f $dir.Name,
+                $(if ($confs.Count) { $confs -join ', ' } else { 'none' }),
+                $(if ($hasSql) { 'yes' } else { 'none' }))
+        }
+    }
+
     # --- manifest ---
     $manifest = [ordered]@{
         format  = 1
@@ -119,9 +157,13 @@ try {
         name    = $Name
         coreRev = $revTag
         built   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+        # What went in, with each module pinned to the revision it was built
+        # from — this is what the module catalog is checked against.
+        modules = $modules
     }
     $manifestPath = Join-Path $stage "manifest.json"
-    [System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
+    # -Depth: the default of 2 flattens modules[].configs into type names.
+    [System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
 
     # --- zip (System.IO.Compression - Compress-Archive chokes on 1800 files).
     # Entry names are forced to forward slashes: .NET Framework's

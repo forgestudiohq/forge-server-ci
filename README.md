@@ -3,9 +3,10 @@
 Builds Windows server packages for [Forge Studio](https://github.com/zaganzg)'s
 local-server wizard from **community AzerothCore** — no fork. Each run checks
 out [azerothcore-wotlk](https://github.com/azerothcore/azerothcore-wotlk) and
-[mod-ale](https://github.com/azerothcore/mod-ale) at pinned revisions, applies
-the small build-time patches in `patches/`, compiles on `windows-latest` with
-the same steps AzerothCore's own windows CI uses, and packages the result.
+the modules listed in [`modules.json`](modules.json), all at pinned revisions,
+applies the small build-time patches in `patches/`, compiles on
+`windows-latest` with the same steps AzerothCore's own windows CI uses, and
+packages the result.
 
 `core_ref` pins the source we build, not the environment we build it in: the
 `Configure OS` step is copied from upstream's `windows_build.yml` and has to be
@@ -30,6 +31,24 @@ The feed of the **latest** release is always available at the stable URL:
 https://github.com/zaganzg/forge-server-ci/releases/latest/download/feed.json
 ```
 
+## Modules
+
+AzerothCore modules are C++ compiled **into** `worldserver.exe`, so which ones
+a package contains is decided here, at build time. Whether a module actually
+*runs* is decided by its own conf, which Forge Studio manages — everything but
+mod-ale is meant to be off until someone asks for it.
+
+`modules.json` pins each one to a reviewed revision. A module's SQL is packaged
+alongside it under `source/modules/<folder>/data/sql/`, which is where the
+worldserver's `UpdateFetcher` looks; without that a module compiles in fine and
+then fails at runtime on tables that were never created.
+
+Adding a module: pin it in `modules.json`, and describe it in forge-catalog's
+`modules/catalog.json` — including the conf key that is really its on/off
+switch. That key cannot be guessed reliably: AutoBalance, for one, ships a
+deprecated blank `AutoBalance.enable` and switches on `AutoBalance.Enable.Global`,
+and mod-ah-bot has no single switch at all.
+
 ## Patches
 
 - `map-extractor-repack-clients.patch` — `map_extractor` refuses to run when
@@ -43,11 +62,13 @@ every context line and fail exactly as if upstream had drifted.
 
 ## Running
 
-`Actions → forge-server-package → Run workflow`. The `core_ref` / `ale_ref`
-inputs default to the last reviewed revisions; pass different refs to build
-newer ones. If a patch no longer applies to the chosen ref, the run fails
-loudly rather than building something unreviewed.
+`Actions → forge-server-package → Run workflow`. `core_ref` defaults to the
+last reviewed core revision; `ale_ref` is an override for mod-ale's pinned
+revision and is normally left blank. If a patch no longer applies to the chosen
+ref, the run fails loudly rather than building something unreviewed.
 
-The build takes hours, so `patch-check` answers "do the patches still apply?"
-on its own in about a minute — it runs on every push that touches `patches/`
-and can be dispatched against any `core_ref`. It publishes nothing.
+The build takes hours, so the `checks` workflow answers the cheap questions on
+its own in about a minute — do the patches still apply, do the pinned module
+revisions still exist upstream, does the packaging script stage module SQL
+where the server looks for it. It runs on every push that touches those things
+and publishes nothing.

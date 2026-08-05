@@ -1,0 +1,62 @@
+{
+  "comment": [
+    "Modules compiled INTO worldserver.exe by this workflow, each pinned to a",
+    "reviewed revision. Everything here is community AzerothCore - no forks.",
+    "",
+    "A module being in the package does NOT mean it runs: they are C++ compiled",
+    "statically, so 'installed' is decided here and 'switched on' is decided by",
+    "each module's own conf, which Forge Studio manages. mod-ale is the only one",
+    "meant to be on out of the box.",
+    "",
+    "Adding one: pin the revision, and describe it in forge-catalog's",
+    "modules/catalog.json (name, what it does, and the conf key that is really",
+    "its on/off switch - guessing that key from the conf is not safe)."
+  ],
+  "modules": [
+    {
+      "folder": "mod-ale",
+      "repo": "azerothcore/mod-ale",
+      "ref": "1cb86c9600260c3731c96dc3c98d25b4fc3f2153"
+    },
+    {
+      "folder": "mod-transmog",
+      "repo": "azerothcore/mod-transmog",
+      "ref": "0d85cbc53d63ce2df8527169ce6ae47f5f6f6ba8"
+    },
+    {
+      "folder": "mod-ah-bot",
+      "repo": "azerothcore/mod-ah-bot",
+      "ref": "a680cc1c98290713e9b3d3289544af78e5186dc1"
+    },
+    {
+      "folder": "mod-autobalance",
+      "repo": "azerothcore/mod-autobalance",
+      "ref": "73d4ad3c379fbfc35c63b5b9b44fba1f7d9e213d"
+    },
+    {
+      "folder": "mod-solocraft",
+      "repo": "azerothcore/mod-solocraft",
+      "ref": "c3fb0b92b4372a9541f92cb4595e1ab08223e977"
+    },
+    {
+      "folder": "mod-solo-lfg",
+      "repo": "azerothcore/mod-solo-lfg",
+      "ref": "3821fe1d108ade8d2b7ad6611e41154e05864c65"
+    },
+    {
+      "folder": "mod-aoe-loot",
+      "repo": "azerothcore/mod-aoe-loot",
+      "ref": "b5c663572d936985c19dc8b499ecea60e1da570d"
+    },
+    {
+      "folder": "mod-learn-spells",
+      "repo": "azerothcore/mod-learn-spells",
+      "ref": "016b92d520f343d074ffd5d46016a94f4a3a6ebd"
+    },
+    {
+      "folder": "mod-npc-buffer",
+      "repo": "azerothcore/mod-npc-buffer",
+      "ref": "532a6ba80c31b673338fcdb747cb2226bec4887e"
+    }
+  ]
+}
