@@ -18,10 +18,16 @@ workload package stopped detecting VS on the image).
 
 Every run publishes a GitHub release tagged `pack-<date>-<corerev>` with:
 
-- `forge-server-pack-<date>-<corerev>.zip` — worldserver/authserver binaries,
-  config templates (`.dist` only), the client-data extractor tools, and the
-  SQL tree for the DBUpdater. Layout documented in
-  [`tools/package-server.ps1`](tools/package-server.ps1).
+- `forge-server-pack-<date>-<corerev>.zip` — worldserver/authserver binaries
+  **and the MySQL/OpenSSL runtime they were linked against**, config templates
+  (`.dist` only), the client-data extractor tools, and the SQL tree for the
+  DBUpdater. Layout documented in
+  [`tools/package-server.ps1`](tools/package-server.ps1). The DLLs are resolved
+  from the build's own `CMakeCache.txt`, not guessed: a MySQL client of the
+  wrong version gets as far as a fatal "does not match the version id used to
+  compile", and a missing one makes the server exit before `main()` with an
+  empty log. Every run proves the package is not hollow by unzipping it and
+  running `worldserver.exe --version`.
 - `feed.json` — a `forge-server-feed` document pointing at that zip with its
   SHA-256.
 

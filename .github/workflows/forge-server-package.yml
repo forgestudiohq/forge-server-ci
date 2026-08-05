@@ -208,6 +208,33 @@ jobs:
             -BuildDir "${{ steps.locate.outputs.builddir }}" `
             -OutDir "$PWD\out"
 
+      # The failure this catches was found the hard way: a package whose exes
+      # had no runtime DLLs next to them. A missing import is resolved before
+      # main(), so worldserver.exe exited instantly with an empty log and the
+      # install just said "worldserver exited during startup". --version starts
+      # the process and prints, without needing a database — which is exactly
+      # the amount of running required to prove the package is not hollow.
+      - name: Smoke test the package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Get-ChildItem out\*.zip | Select-Object -First 1
+          $test = Join-Path $env:RUNNER_TEMP "packtest"
+          if (Test-Path $test) { Remove-Item -Recurse -Force $test }
+          Expand-Archive -Path $zip.FullName -DestinationPath $test
+          foreach ($exe in @("worldserver.exe", "authserver.exe")) {
+              $p = Join-Path $test $exe
+              Write-Host "== $exe --version"
+              $out = & $p --version 2>&1 | Out-String
+              Write-Host $out.Trim()
+              if ($LASTEXITCODE -ne 0 -or -not $out.Trim()) {
+                  throw "$exe could not start from the package (exit $LASTEXITCODE). Missing runtime DLLs?"
+              }
+          }
+          $dlls = Get-ChildItem $test -File -Filter *.dll | ForEach-Object { $_.Name }
+          Write-Host "runtime dlls in the package: $($dlls -join ', ')"
+          if (-not $dlls) { throw "the package ships no runtime DLLs" }
+
       - name: Generate feed
         id: feed
         shell: pwsh

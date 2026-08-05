@@ -6,7 +6,9 @@
 # Package layout (zip root mirrors the AC Windows Release convention -
 # worldserver runs with the install root as cwd):
 #   manifest.json                    package identity + layout marker
-#   worldserver.exe / authserver.exe / *.dll
+#   worldserver.exe / authserver.exe
+#   *.dll                            the MySQL/OpenSSL runtime this build was
+#                                    LINKED against (see Resolve-RuntimeDlls)
 #   configs\*.conf.dist              templates only - NEVER live .conf files
 #   configs\modules\*.conf.dist
 #   lua_scripts\extensions\...       Eluna runtime extensions (no user scripts)
@@ -49,18 +51,109 @@ $stamp = Get-Date -Format "yyyyMMdd"
 $revTag = if ($rev -ne "") { $rev } else { "local" }
 $zipName = "forge-server-pack-$stamp-$revTag.zip"
 
+# --- runtime DLLs ------------------------------------------------------------
+# AzerothCore's cmake does not copy its dependencies next to the binaries, so
+# on a machine where MySQL and OpenSSL live in Program Files the build tree has
+# exes and nothing else - and those exes cannot start anywhere. Worse, they die
+# with no output at all, because a missing import is resolved before main().
+#
+# The versions have to match what was LINKED, not whatever is installed on the
+# machine that opens the package (a MySQL client of the wrong version gets as
+# far as a "does not match the version id used to compile" fatal error). So ask
+# the build itself: CMakeCache.txt records exactly which libraries were used.
+function Get-CMakeCacheValue($cacheText, $name) {
+    $m = [regex]::Match($cacheText, "(?m)^$([regex]::Escape($name)):[A-Z]+=(.+)$")
+    if ($m.Success) { return $m.Groups[1].Value.Trim() }
+    return ""
+}
+
+function Resolve-RuntimeDlls($BuildDir) {
+    $found = [ordered]@{}
+    # A local build tree often already has them next to the exes; those win.
+    Get-ChildItem $BuildDir -File -Filter "*.dll" -ErrorAction SilentlyContinue |
+        ForEach-Object { $found[$_.Name] = $_.FullName }
+
+    $cacheText = ""
+    $dir = Get-Item $BuildDir
+    for ($i = 0; $i -lt 6 -and $null -ne $dir; $i++) {
+        $c = Join-Path $dir.FullName "CMakeCache.txt"
+        if (Test-Path $c) { $cacheText = Get-Content $c -Raw; Write-Host "cmake cache: $c"; break }
+        $dir = $dir.Parent
+    }
+
+    $add = {
+        param($path)
+        if ($path -and (Test-Path $path)) {
+            $f = Get-Item $path
+            if (-not $found.Contains($f.Name)) { $found[$f.Name] = $f.FullName }
+        }
+    }
+
+    # MySQL: MYSQL_LIBRARY points at the import library; the DLL sits beside it
+    # or one level over in bin\.
+    $mysqlLib = Get-CMakeCacheValue $cacheText "MYSQL_LIBRARY"
+    if ($mysqlLib) {
+        $libDir = Split-Path -Parent $mysqlLib
+        & $add (Join-Path $libDir "libmysql.dll")
+        & $add (Join-Path (Split-Path -Parent $libDir) "bin\libmysql.dll")
+    }
+
+    # OpenSSL: the soname carries the major version (libssl-3-x64.dll today,
+    # -4- on a newer install), so glob rather than hardcode - and take them
+    # from the root this build compiled against.
+    $sslRoots = @()
+    $inc = Get-CMakeCacheValue $cacheText "OPENSSL_INCLUDE_DIR"
+    if ($inc) { $sslRoots += (Split-Path -Parent $inc) }
+    $root = Get-CMakeCacheValue $cacheText "OPENSSL_ROOT_DIR"
+    if ($root) { $sslRoots += $root }
+    if ($env:OPENSSL_ROOT_DIR) { $sslRoots += $env:OPENSSL_ROOT_DIR }
+    foreach ($r in ($sslRoots | Where-Object { $_ } | Select-Object -Unique)) {
+        foreach ($sub in @("bin", "lib")) {
+            $d = Join-Path $r $sub
+            if (-not (Test-Path $d)) { continue }
+            # Only if the build tree did not already hand us a pair: the
+            # installed OpenSSL can be a major version ahead of the one this
+            # build linked, and shipping both would be two answers to one
+            # question.
+            if (-not ($found.Keys | Where-Object { $_ -like "libssl-*" })) {
+                Get-ChildItem $d -File -Filter "lib*-x64.dll" -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -like "libssl-*" -or $_.Name -like "libcrypto-*" } |
+                    ForEach-Object { & $add $_.FullName }
+            }
+            # The legacy provider is loaded at runtime, not imported, so a
+            # missing one fails later and stranger than a missing import.
+            & $add (Join-Path $d "legacy.dll")
+            & $add (Join-Path $d "ossl-modules\legacy.dll")
+        }
+    }
+
+    foreach ($must in @("libmysql.dll")) {
+        if (-not $found.Contains($must)) {
+            throw "cannot find $must for this build - the package would ship exes that cannot start. Looked next to $BuildDir and at the libraries CMakeCache.txt recorded."
+        }
+    }
+    if (-not ($found.Keys | Where-Object { $_ -like "libssl-*" })) {
+        throw "cannot find OpenSSL's libssl DLL for this build - see above."
+    }
+    return $found
+}
+
+$runtimeDlls = Resolve-RuntimeDlls $BuildDir
+foreach ($k in $runtimeDlls.Keys) { Write-Host "runtime dll: $k <- $($runtimeDlls[$k])" }
+
 $stage = Join-Path $env:TEMP ("fs-server-pack-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 New-Item -ItemType Directory -Force $stage | Out-Null
 
 try {
     Write-Host "staging to $stage"
 
-    # --- binaries (root exes + dlls only; logs/data dirs stay out). The
-    # extractor tools go under tools\ instead of the root - the wizard's
-    # "Extract from client" pulls them from there. ---
+    # --- binaries (root exes only; logs/data dirs stay out). The extractor
+    # tools go under tools\ instead of the root - the wizard's "Extract from
+    # client" pulls them from there. ---
     $toolExes = @("map_extractor.exe", "vmap4_extractor.exe", "vmap4_assembler.exe", "mmaps_generator.exe", "dbimport.exe")
-    Get-ChildItem $BuildDir -File | Where-Object { $_.Extension -in ".exe", ".dll" -and $_.Name -notin $toolExes } |
+    Get-ChildItem $BuildDir -File | Where-Object { $_.Extension -eq ".exe" -and $_.Name -notin $toolExes } |
         Copy-Item -Destination $stage
+    foreach ($k in $runtimeDlls.Keys) { Copy-Item $runtimeDlls[$k] -Destination (Join-Path $stage $k) }
 
     # --- extractor tools (tools\) - optional but strongly recommended: without
     # them the package cannot extract dbc/maps/vmaps/mmaps from a client ---
@@ -79,7 +172,7 @@ try {
         $yaml = Join-Path $CoreRoot "src\tools\mmaps_generator\mmaps-config.yaml"
         if (Test-Path $yaml) { Copy-Item $yaml -Destination $toolsDst }
         # the tools link against the same runtime DLLs as the servers
-        Get-ChildItem $BuildDir -File -Filter "*.dll" | Copy-Item -Destination $toolsDst
+        foreach ($k in $runtimeDlls.Keys) { Copy-Item $runtimeDlls[$k] -Destination (Join-Path $toolsDst $k) }
         Write-Host "tools: $($shipped -join ', ')"
     } else {
         Write-Host "WARNING: no extractor tools in $BuildDir (build the core with -DTOOLS_BUILD=maps-only) - packaging without tools\"
