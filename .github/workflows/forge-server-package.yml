@@ -52,6 +52,13 @@ jobs:
 
       # Fail loudly if upstream drifted under a patch instead of building
       # something subtly different from what was reviewed.
+      #
+      # The CR strip is deliberate: the core tree is LF-only (upstream's
+      # .gitattributes forces `* text eol=lf`) while a Windows runner checks
+      # THIS repo out with core.autocrlf=true. .gitattributes marks the
+      # patches -text so that no longer bites, but a CRLF patch fails against
+      # an LF file with a context mismatch that reads exactly like upstream
+      # drift, so keep the strip as a second line of defence.
       - name: Apply patches
         shell: bash
         working-directory: core
@@ -59,9 +66,10 @@ jobs:
           shopt -s nullglob
           for p in ../patches/*.patch; do
             echo "applying $p"
-            git apply --check "$p"
-            git apply "$p"
+            sed 's/\r$//' "$p" | git apply --check -
+            sed 's/\r$//' "$p" | git apply -
           done
+          git --no-pager diff --stat
 
       - name: ccache
         uses: hendrikmuhs/ccache-action@v1.2.13

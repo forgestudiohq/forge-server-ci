@@ -1,0 +1,5 @@
+# Patches are applied verbatim against upstream trees that are LF-only
+# (azerothcore-wotlk's own .gitattributes says `* text eol=lf`). A Windows
+# runner checks this repo out with core.autocrlf=true, which would rewrite the
+# patches to CRLF and make every context line miss.
+*.patch -text

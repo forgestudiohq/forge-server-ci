@@ -30,9 +30,18 @@ https://github.com/zaganzg/forge-server-ci/releases/latest/download/feed.json
   the client lacks `component.wow-*.txt` (common in repacked 3.3.5a clients).
   The patch downgrades the fatal error to a warning and assumes build 12340.
 
+Patches are kept LF-only and `.gitattributes` marks them `-text`. AzerothCore's
+tree is LF-only by its own `.gitattributes`, and a Windows runner checks this
+repo out with `core.autocrlf=true`, so a patch converted to CRLF would miss
+every context line and fail exactly as if upstream had drifted.
+
 ## Running
 
 `Actions → forge-server-package → Run workflow`. The `core_ref` / `ale_ref`
 inputs default to the last reviewed revisions; pass different refs to build
 newer ones. If a patch no longer applies to the chosen ref, the run fails
 loudly rather than building something unreviewed.
+
+The build takes hours, so `patch-check` answers "do the patches still apply?"
+on its own in about a minute — it runs on every push that touches `patches/`
+and can be dispatched against any `core_ref`. It publishes nothing.
