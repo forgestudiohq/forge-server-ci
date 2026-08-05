@@ -227,7 +227,9 @@ jobs:
               url       = "https://github.com/${{ github.repository }}/releases/download/$tag/$($zip.Name)"
               sha256    = $sha
               sizeBytes = $zip.Length
-              notes     = "AzerothCore $rev + mod-ale, Windows x64, tools included"
+              # Read back from what was actually packaged, not from a string
+              # someone has to remember to update.
+              notes     = "AzerothCore $rev + $(((Get-Content (Join-Path $PWD 'modules.json') -Raw | ConvertFrom-Json).modules | Measure-Object).Count) modules, Windows x64, tools included"
             }
           }
           [System.IO.File]::WriteAllText("$PWD\out\feed.json", ($feed | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
