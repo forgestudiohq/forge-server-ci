@@ -26,7 +26,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Single source of truth for the pinned revision is the package
       # workflow's input default, so the two can never drift apart.
@@ -48,7 +48,7 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
       - name: Checkout AzerothCore
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: azerothcore/azerothcore-wotlk
           ref: ${{ steps.ref.outputs.ref }}

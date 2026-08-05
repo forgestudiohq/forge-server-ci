@@ -7,6 +7,12 @@ out [azerothcore-wotlk](https://github.com/azerothcore/azerothcore-wotlk) and
 the small build-time patches in `patches/`, compiles on `windows-latest` with
 the same steps AzerothCore's own windows CI uses, and packages the result.
 
+`core_ref` pins the source we build, not the environment we build it in: the
+`Configure OS` step is copied from upstream's `windows_build.yml` and has to be
+re-synced when the runner image moves under it (last sync 2026-08-05, when
+upstream dropped `acore.sh install-deps` because chocolatey's Visual Studio
+workload package stopped detecting VS on the image).
+
 ## Output
 
 Every run publishes a GitHub release tagged `pack-<date>-<corerev>` with:
