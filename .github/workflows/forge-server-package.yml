@@ -31,6 +31,10 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    # The default workflow token is read-only here, which lets the whole build
+    # succeed and then 403s on the last step. Only the release needs more.
+    permissions:
+      contents: write
     timeout-minutes: 300
     env:
       BOOST_ROOT: C:\local\boost_1_87_0
