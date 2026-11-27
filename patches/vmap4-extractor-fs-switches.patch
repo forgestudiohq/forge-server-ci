@@ -1,0 +1,102 @@
+diff --git a/src/tools/vmap4_extractor/mpq_libmpq.cpp b/src/tools/vmap4_extractor/mpq_libmpq.cpp
+--- a/src/tools/vmap4_extractor/mpq_libmpq.cpp
++++ b/src/tools/vmap4_extractor/mpq_libmpq.cpp
+@@ -18,7 +18,9 @@
+ #include "mpq_libmpq04.h"
+ #include <algorithm>
+ #include <cstdio>
++#include <cstdlib>
+ #include <deque>
++#include <string>
+ 
+ ArchiveSet gOpenArchives;
+ 
+@@ -71,6 +73,38 @@
+     pointer(0),
+     size(0)
+ {
++    // Forge Studio: loose patch folders (VMAP_LOOSE_DIRS, ';'-separated) read before the archives
++    if (char const* dirs = getenv("VMAP_LOOSE_DIRS"))
++    {
++        std::string all(dirs);
++        std::size_t start = 0;
++        while (start < all.size())
++        {
++            std::size_t end = all.find(';', start);
++            if (end == std::string::npos)
++                end = all.size();
++            std::string path = all.substr(start, end - start);
++            start = end + 1;
++            if (path.empty())
++                continue;
++            path += "\\";
++            path += filename;
++            if (FILE* f = fopen(path.c_str(), "rb"))
++            {
++                fseek(f, 0, SEEK_END);
++                long n = ftell(f);
++                fseek(f, 0, SEEK_SET);
++                if (n > 1)
++                {
++                    buffer = new char[n];
++                    size = (libmpq__off_t)fread(buffer, 1, (std::size_t)n, f);
++                    fclose(f);
++                    return;
++                }
++                fclose(f);
++            }
++        }
++    }
+     for (auto & gOpenArchive : gOpenArchives)
+     {
+         mpq_archive* mpq_a = gOpenArchive->mpq_a;
+diff --git a/src/tools/vmap4_extractor/vmapexport.cpp b/src/tools/vmap4_extractor/vmapexport.cpp
+--- a/src/tools/vmap4_extractor/vmapexport.cpp
++++ b/src/tools/vmap4_extractor/vmapexport.cpp
+@@ -18,7 +18,9 @@
+ #define _CRT_SECURE_NO_DEPRECATE
+ #include <cerrno>
+ #include <cstdio>
++#include <cstdlib>
+ #include <list>
++#include <string>
+ #include <map>
+ #include <sys/stat.h>
+ #include <vector>
+@@ -202,12 +204,24 @@
+     return true;
+ }
+ 
++// Forge Studio: VMAP_ONLY_MAPS (','-separated map ids) limits the extraction to those maps
++static bool MapWanted(unsigned int id)
++{
++    char const* only = getenv("VMAP_ONLY_MAPS");
++    if (!only || !*only)
++        return true;
++    std::string all = std::string(",") + only + ",";
++    return all.find("," + std::to_string(id) + ",") != std::string::npos;
++}
++
+ void ParsMapFiles()
+ {
+     char fn[512];
+     //char id_filename[64];
+     for (unsigned int i = 0; i < map_count; ++i)
+     {
++        if (!MapWanted(map_ids[i].id))
++            continue;
+         sprintf(fn,"World\\Maps\\%s\\%s.wdt", map_ids[i].name, map_ids[i].name);
+         WDTFile WDT(fn,map_ids[i].name);
+         if (WDT.init(map_ids[i].id))
+@@ -508,8 +522,9 @@
+         delete dbc;
+         ParsMapFiles();
+         //nError = ERROR_SUCCESS;
+-        // Extract models, listed in DameObjectDisplayInfo.dbc
+-        ExtractGameobjectModels();
++        // Extract models, listed in DameObjectDisplayInfo.dbc (not when only some maps are asked for)
++        if (!getenv("VMAP_ONLY_MAPS"))
++            ExtractGameobjectModels();
+     }
+ 
+     printf("\n");

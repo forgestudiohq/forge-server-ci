@@ -285,6 +285,16 @@ jobs:
           if ((Test-Path (Join-Path $test "tools")) -and -not $toolDlls) {
               throw "tools\ ships extractors with no runtime DLLs"
           }
+          # Forge Studio builds a converted map's vmaps with this extractor, through two switches it reads from the
+          # environment (patches/vmap4-extractor-fs-switches.patch): a stock one would extract the archives only and
+          # the map would have no building floors or line of sight on the realm.
+          $vx = Join-Path $test "tools\vmap4_extractor.exe"
+          if (Test-Path $vx) {
+              $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($vx))
+              foreach ($s in @("VMAP_LOOSE_DIRS", "VMAP_ONLY_MAPS")) {
+                  if (-not $text.Contains($s)) { throw "tools\vmap4_extractor.exe lacks $s - the Forge Studio patch did not apply" }
+              }
+          }
 
       - name: Generate feed
         id: feed
