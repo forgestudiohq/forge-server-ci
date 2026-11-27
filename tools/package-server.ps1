@@ -127,7 +127,26 @@ function Resolve-RuntimeDlls($BuildDir) {
         }
     }
 
-    foreach ($must in @("libmysql.dll")) {
+    # The Visual C++ runtime the exes, libmysql and OpenSSL import (vcruntime140, vcruntime140_1, msvcp140). A
+    # clean Windows has none of it, and every machine that builds or smoke-tests this has it installed, so nothing
+    # here failed without it: found by Forge Studio's beta in Windows Sandbox (2026-11-27: authserver.exe,
+    # worldserver.exe and map_extractor.exe exit 0xC0000135, STATUS_DLL_NOT_FOUND). Shipped app-local, from the
+    # Visual Studio that built this (VC\Redist\MSVC\<version>\x64\Microsoft.VC14x.CRT, redistributable as is).
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    $vsRoots = @()
+    if (Test-Path $vswhere) { $vsRoots = @(& $vswhere -all -products * -property installationPath) }
+    $crt = $vsRoots |
+        ForEach-Object { Get-ChildItem (Join-Path $_ "VC\Redist\MSVC") -Directory -ErrorAction SilentlyContinue } |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+        Sort-Object { [version]$_.Name } -Descending |
+        ForEach-Object { Get-ChildItem (Join-Path $_.FullName "x64") -Directory -Filter "Microsoft.VC14*.CRT" -ErrorAction SilentlyContinue } |
+        Select-Object -First 1
+    if ($crt) {
+        Write-Host "VC++ runtime from $($crt.FullName)"
+        foreach ($n in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) { & $add (Join-Path $crt.FullName $n) }
+    }
+
+    foreach ($must in @("libmysql.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
         if (-not $found.Contains($must)) {
             throw "cannot find $must for this build - the package would ship exes that cannot start. Looked next to $BuildDir and at the libraries CMakeCache.txt recorded."
         }

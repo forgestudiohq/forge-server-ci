@@ -234,6 +234,15 @@ jobs:
           $dlls = @(Get-ChildItem $test -File -Filter *.dll | ForEach-Object { $_.Name })
           Write-Host "runtime dlls in the package: $($dlls -join ', ')"
           if (-not $dlls) { throw "the package ships no runtime DLLs" }
+          # --version above passes on this runner even without the VC++ runtime (the image has it installed); a
+          # buyer's clean Windows does not (Forge Studio's beta, 2026-11-27: 0xC0000135). So the runtime must be IN
+          # the package, next to the exes and next to the tools.
+          foreach ($dir in @($test, (Join-Path $test "tools"))) {
+              if (-not (Test-Path $dir)) { continue }
+              foreach ($n in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+                  if (-not (Test-Path (Join-Path $dir $n))) { throw "$n missing in $($dir) - the exes cannot start on a clean Windows" }
+              }
+          }
           # The extractor tools link against the same runtime and fail the same
           # silent way, and nobody runs them until a client needs extracting.
           $toolDlls = @(Get-ChildItem (Join-Path $test "tools") -File -Filter *.dll -ErrorAction SilentlyContinue)
