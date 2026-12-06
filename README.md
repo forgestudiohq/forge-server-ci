@@ -1,6 +1,6 @@
 # forge-server-ci
 
-Builds Windows server packages for [Forge Studio](https://github.com/zaganzg)'s
+Builds Windows server packages for [Forge Studio](https://github.com/forgestudiohq)'s
 local-server wizard from **community AzerothCore** — no fork. Each run checks
 out [azerothcore-wotlk](https://github.com/azerothcore/azerothcore-wotlk) and
 the modules listed in [`modules.json`](modules.json), all at pinned revisions,
@@ -34,7 +34,7 @@ Every run publishes a GitHub release tagged `pack-<date>-<corerev>` with:
 The feed of the **latest** release is always available at the stable URL:
 
 ```
-https://github.com/zaganzg/forge-server-ci/releases/latest/download/feed.json
+https://github.com/forgestudiohq/forge-server-ci/releases/latest/download/feed.json
 ```
 
 ## Modules
